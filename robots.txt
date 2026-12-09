@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://mrkayjr.github.io/nazkar13-tyres/sitemap.xml
