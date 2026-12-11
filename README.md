@@ -49,3 +49,10 @@ Prices are always re-read from the database when an order is placed. Before taki
 Both are optional and never stop an order from being saved.
 - **Email:** create a free Resend account, make an API key, then add Worker secret `RESEND_API_KEY` and variable `ALERT_EMAIL` (your address; several allowed, comma-separated). Until you verify your own domain in Resend, alerts can only go to the email you signed up with. After verifying, set `ALERT_FROM` e.g. `NazKar13 <orders@yourdomain.co.za>`.
 - **WhatsApp:** CallMeBot is a free third-party service for messaging your own number. Follow its activation steps (callmebot.com/blog/free-api-whatsapp-messages), then add Worker secrets `CALLMEBOT_PHONE` (e.g. +27821234567) and `CALLMEBOT_KEY`.
+
+### Upgrading an existing database (admin v2)
+Run `proxy/migration-v2.sql` once in the D1 console (one statement at a time if needed), then redeploy the Worker. Quantities: a blank quantity means "not tracked"; once you enter a number, orders reduce it, cancelling an order puts it back, and tyres at 0 disappear from the store.
+
+### Order tracking and customer confirmation email (v6)
+- **Tracking:** customers open "Track order" and enter their reference and the email they ordered with. No database change is needed. Statuses come from the admin site (new, confirmed, ready, completed, cancelled).
+- **Customer confirmation email:** sent automatically when `RESEND_API_KEY` and `ALERT_FROM` are both set, and `ALERT_FROM` must be an address on a domain you have verified in Resend (for example `NazKar13 <orders@yourdomain.co.za>`). Without that, Resend only delivers to your own address, so the customer email is skipped and your owner alert still works. Optional variable `STORE_URL` sets the address used in the tracking link; if empty the store's own address is used.
