@@ -64,8 +64,13 @@ export default {
       // ---- Public: live stock + orders ----
       if (p == '/api/stock.csv') {
         const r = (await db.prepare('SELECT * FROM stock WHERE qty IS NULL OR qty>0 ORDER BY code').all()).results;
-        return out(['Item Code,Tyre Size,Tyre Description,Brand,Pricing,Promotional Pricing,Promotion Category',
-          ...r.map(x => [x.code, x.size, x.descr, x.brand, x.price, x.promo || '', x.promo_cat || ''].map(cq).join(','))].join('\r\n'), 200, { 'content-type': 'text/csv' });
+        return out(['Item Code,Tyre Size,Tyre Description,Brand,Pricing,Promotional Pricing,Promotion Category,Model',
+          ...r.map(x => [x.code, x.size, x.descr, x.brand, x.price, x.promo || '', x.promo_cat || '', x.model || ''].map(cq).join(','))].join('\r\n'), 200, { 'content-type': 'text/csv' });
+      }
+      if (p == '/api/model-image' && req.method == 'GET') { // one photo per product model, shared by every size
+        const r = await db.prepare('SELECT mime,data FROM model_images WHERE key=?').bind((u.searchParams.get('key') || '').toLowerCase()).first();
+        if (!r) return new Response('not found', { status: 404, headers: cors });
+        return new Response(Uint8Array.from(atob(r.data), c => c.charCodeAt(0)), { headers: { 'content-type': r.mime, 'cache-control': 'public, max-age=300', ...cors } });
       }
       if (p == '/api/track') { // customer order tracking: needs the reference AND the order email
         const ref = (u.searchParams.get('ref') || '').trim().toUpperCase(), em = (u.searchParams.get('email') || '').trim().toLowerCase();
@@ -127,18 +132,26 @@ export default {
         const mc = p.match(/^\/admin\/customers\/(\d+)$/);
         if (mc && req.method == 'PATCH') { await db.prepare('UPDATE customers SET notes=? WHERE id=?').bind(String((await req.json()).notes || '').slice(0, 1000), mc[1]).run(); return out({ ok: true }); }
         if (p == '/admin/customers') return out({ customers: (await db.prepare('SELECT c.*,COUNT(o.id) orders,COALESCE(SUM(o.total),0) spent FROM customers c LEFT JOIN orders o ON o.customer_id=c.id GROUP BY c.id ORDER BY c.id DESC').all()).results });
+        if (p == '/admin/model-images' && req.method == 'GET') return out({ images: (await db.prepare('SELECT key,updated FROM model_images').all()).results });
+        if (p == '/admin/model-image' && req.method == 'POST') { // body: { key, image: 'data:image/jpeg;base64,...' }
+          const b = await req.json(), m = String(b.image || '').match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/=]+)$/), key = String(b.key || '').toLowerCase();
+          if (!/^[a-z0-9-]{1,160}$/.test(key) || !m) return out({ error: 'Send a JPEG, PNG or WebP image and a valid model key' }, 400);
+          if (m[2].length > 900000) return out({ error: 'Image is too large. Use a smaller photo.' }, 413);
+          await db.prepare("INSERT OR REPLACE INTO model_images(key,mime,data,updated) VALUES(?,?,?,datetime('now'))").bind(key, m[1], m[2]).run(); return out({ ok: true });
+        }
+        if (p == '/admin/model-image' && req.method == 'DELETE') { await db.prepare('DELETE FROM model_images WHERE key=?').bind((u.searchParams.get('key') || '').toLowerCase()).run(); return out({ ok: true }); }
         if (p == '/admin/stock' && req.method == 'GET') return out({ items: (await db.prepare('SELECT * FROM stock ORDER BY code').all()).results });
         if (p == '/admin/stock/item' && req.method == 'POST') { // add or edit one tyre
           const b = await req.json(), x = b.item || {};
           if (!x.code || !num(x.price)) return out({ error: 'Item code and a price are required' }, 400);
           const st = []; if (b.original && b.original !== x.code) st.push(db.prepare('DELETE FROM stock WHERE code=?').bind(String(b.original)));
-          st.push(db.prepare('INSERT OR REPLACE INTO stock(code,size,descr,brand,price,promo,promo_cat,qty) VALUES(?,?,?,?,?,?,?,?)').bind(String(x.code), String(x.size || ''), String(x.descr || ''), String(x.brand || ''), num(x.price), num(x.promo), String(x.promo_cat || ''), qv(x.qty)));
+          st.push(db.prepare('INSERT OR REPLACE INTO stock(code,size,descr,brand,price,promo,promo_cat,qty,model) VALUES(?,?,?,?,?,?,?,?,?)').bind(String(x.code), String(x.size || ''), String(x.descr || ''), String(x.brand || ''), num(x.price), num(x.promo), String(x.promo_cat || ''), qv(x.qty), String(x.model || '').trim().slice(0, 120)));
           await db.batch(st); return out({ ok: true });
         }
         if (p == '/admin/stock/item' && req.method == 'DELETE') { await db.prepare('DELETE FROM stock WHERE code=?').bind(u.searchParams.get('code') || '').run(); return out({ ok: true }); }
         if (p == '/admin/stock' && req.method == 'PUT') { // replaces the whole stock list
           const items = ((await req.json()).items || []).filter(x => x.code && num(x.price)), st = [db.prepare('DELETE FROM stock')];
-          for (const x of items) st.push(db.prepare('INSERT OR REPLACE INTO stock(code,size,descr,brand,price,promo,promo_cat,qty) VALUES(?,?,?,?,?,?,?,?)').bind(String(x.code), String(x.size || ''), String(x.descr || ''), String(x.brand || ''), num(x.price), num(x.promo), String(x.promo_cat || ''), qv(x.qty)));
+          for (const x of items) st.push(db.prepare('INSERT OR REPLACE INTO stock(code,size,descr,brand,price,promo,promo_cat,qty,model) VALUES(?,?,?,?,?,?,?,?,?)').bind(String(x.code), String(x.size || ''), String(x.descr || ''), String(x.brand || ''), num(x.price), num(x.promo), String(x.promo_cat || ''), qv(x.qty), String(x.model || '').trim().slice(0, 120)));
           for (let i = 0; i < st.length; i += 100) await db.batch(st.slice(i, i + 100));
           return out({ count: items.length });
         }
