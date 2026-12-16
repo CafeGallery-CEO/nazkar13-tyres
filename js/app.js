@@ -104,9 +104,10 @@ function SF(k,v){F[k]=v;go(1)}
 const sub=()=>cart.reduce((a,l)=>a+l.q*D.find(p=>p.id==l.id).p,0),dlv=()=>cart.length&&DL=='deliver'?150:0;
 const upd=()=>document.getElementById('cc').textContent=cart.reduce((a,l)=>a+l.q,0);
 let HT='v';
-const IMG=p=>`${T(p)}<img class="pim" src="images/${p.code}.jpg" data-m="${p.m?'images/models/'+p.m+'.jpg':''}" alt="${p.b} ${p.s} tyre" loading="lazy" onerror="IE(this)">`;
+const MIU=k=>window.NK_IMG_URL?window.NK_IMG_URL(k):API_BASE+'/api/model-image?key='+k;
+const IMG=p=>`${T(p)}<img class="pim" src="images/${p.code}.jpg" data-m="${p.m?(LIVE||window.NK_IMG_URL?MIU(p.m)+'|':'')+'images/models/'+p.m+'.jpg':''}" alt="${p.b} ${p.s} tyre" loading="lazy" onerror="IE(this)">`;
 function HTab(t){HT=t;go(1)}
-function IE(i){if(i.dataset.m&&!i.dataset.t){i.dataset.t=1;i.src=i.dataset.m}else i.remove()}
+function IE(i){const l=(i.dataset.m||'').split('|').filter(Boolean),n=+(i.dataset.t||0);if(n<l.length){i.dataset.t=n+1;i.src=l[n]}else i.remove()}
 function HOME(){const hot=D.filter(p=>p.was),feat=[...new Set(hot.concat(D))].slice(0,4),ic={p:'🚗',h:'🏎️',s:'🛻',m:'🏍️'},ds={p:'Everyday comfort and safety',h:'Grip and power for performance cars',s:'Tough tyres for work and fleets',m:'Road, trail and quad'};
 return `<div class="hero2"><div><span class="chip">🇿🇦 Johannesburg · Since 2007</span><h1>Tyres at wholesale prices, <em>made simple.</em></h1><p class="lead">Find the right tyres in seconds, by vehicle or by size. Compare brands, see what is in stock, then order online or ask for a quote.</p><div class="finder"><div class="tabs" role="tablist"><button role="tab" class="${HT=='v'?'on':''}" onclick="HTab('v')">By vehicle</button><button role="tab" class="${HT=='s'?'on':''}" onclick="HTab('s')">By tyre size</button></div>${HT=='v'?VP():FD()}</div></div>
 <div class="hr"><div class="bubble">${IMG(D[Math.min(17,D.length-1)])}</div><div class="fl f1">⭐ Wholesale pricing</div><div class="fl f2">🚚 Delivery across SA</div></div></div>
