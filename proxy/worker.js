@@ -50,15 +50,26 @@ export default {
         const call = async (path, params) => { const t = new URL(BASE + path);
           for (const [k, v] of Object.entries(params)) if (v) t.searchParams.set(k, v);
           t.searchParams.set('user_key', env.WHEELSIZE_KEY);
-          const r = await fetch(t, { cf: { cacheTtl: 86400, cacheEverything: true } });
-          if (!r.ok) throw new Error('upstream ' + r.status); return r.json(); };
-        if (p == '/api/makes') return out({ makes: arr(await call('/makes/', {})).map(item) });
-        if (p == '/api/models') return out({ models: arr(await call('/models/', { make: q('make') })).map(item) });
-        const d = await call('/search/by_model/', { make: q('make'), model: q('model'), year: q('year') }), sizes = new Set();
-        for (const v of arr(d)) for (const w of v.wheels || []) for (const ax of [w.front, w.rear]) {
-          const m = ax && String(ax.tire || ax.tire_full || '').match(/(\d{3})\s*\/\s*(\d{2})\s*Z?R\s*(\d{2})/i);
-          if (m) sizes.add(m[1] + '/' + m[2] + 'R' + m[3]); }
-        return out({ sizes: [...sizes] });
+          const r = await fetch(t, { cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 86400, '300-599': 0 } } }); // errors are never cached
+          if (!r.ok) throw new Error('upstream ' + r.status + ' ' + (await r.text()).replace(/user_key=[^&"\s]*/g, '').slice(0, 160)); return r.json(); };
+        let REGION; // South Africa's Wheel-Size region code, looked up once
+        const saRegion = async () => { if (REGION === undefined) { REGION = ''; try { const f = arr(await call('/regions/', {})).find(x => /south\s*africa/i.test(JSON.stringify(x))); if (f) REGION = f.slug || f.name || ''; } catch (e) {} } return REGION; };
+        const withRegion = async (path, params) => { const rg = await saRegion(); if (rg) { try { const a = arr(await call(path, { ...params, region: rg })); if (a.length) return a; } catch (e) {} } return arr(await call(path, params)); };
+        if (p == '/api/makes') return out({ makes: (await withRegion('/makes/', {})).map(item) });
+        if (p == '/api/models') return out({ models: (await withRegion('/models/', { make: q('make') })).map(item) });
+        // Factory sizes: Wheel-Size needs a region AND a year. Try South Africa first, then Europe and USA. No year chosen = newest model year.
+        const sizes = new Set(); let usedYear = '', lastErr = null;
+        for (const rg of [...new Set([await saRegion(), 'eudm', 'usdm'].filter(Boolean))]) {
+          try {
+            let y = q('year');
+            if (!y) { const ys = arr(await call('/years/', { make: q('make'), model: q('model'), region: rg })).map(x => parseInt(x.slug || x.name || x)).filter(n => n > 1900); if (!ys.length) continue; y = String(Math.max(...ys)); }
+            const txt = JSON.stringify(arr(await call('/search/by_model/', { make: q('make'), model: q('model'), year: y, region: rg })).map(v => v.wheels || []));
+            for (const m of txt.matchAll(/(\d{3})\s*\/\s*(\d{2})\s*Z?R\s*(\d{2})/gi)) sizes.add(m[1] + '/' + m[2] + 'R' + m[3]);
+            if (sizes.size) { usedYear = y; break; }
+          } catch (e) { lastErr = e; }
+        }
+        if (!sizes.size && lastErr) throw lastErr;
+        return out({ sizes: [...sizes], year: usedYear });
       }
       if (!db) return out({ error: 'D1 database "DB" is not bound' }, 500);
       // ---- Public: live stock + orders ----
